@@ -10,7 +10,7 @@ Course project code: DPO with a constraint that stops preferred answers from los
 - Each script uses argparse and saves its full arguments to runs/<name>/config.json.
 - Outputs: data/ for datasets and caches, runs/<name>/ for each run (config.json, train.jsonl, eval.json, model/), figures/ for plots.
 - One --seed argument seeds python, numpy and torch.
-- Device: cuda if available, else mps, else cpu. bfloat16 on cuda, float32 elsewhere. On a Mac, set PYTORCH_ENABLE_MPS_FALLBACK=1.
+- Device: cuda if available, else mps, else cpu. Weights and optimizer state stay in float32 everywhere; on cuda, run forward passes under torch.autocast with bfloat16. Never train a model loaded in pure bfloat16: at learning rates like 1e-6 its updates round to zero. On a Mac, set PYTORCH_ENABLE_MPS_FALLBACK=1.
 - Every script has --smoke: smoke paths (data/smoke/, and runs/sft_smoke/model as the reference model), the model 'tiny' wherever a base model is loaded, and a few steps. A smoke run finishes on a laptop in about a minute.
 - Tests: pytest, CPU only, under 30 seconds in total. Test our math and data code, not the libraries. Tests build their own tiny data in a temporary folder.
 - Let errors surface: no try/except unless a prompt asks for it.
@@ -29,6 +29,8 @@ Course project code: DPO with a constraint that stops preferred answers from los
   - cvar (Problem 2): t = (1 - alpha) quantile of a rolling buffer of recent drops; loss = DPO loss + lam * (t + mean(relu(D - t)) / alpha - eps), with t a constant; dual step lam = max(0, lam + lam_lr * (cvar_est - eps)), where cvar_est = t + mean(relu(buffer - t)) / alpha.
   - eq: like avg, but lam is not clipped at 0 (equality constraint).
 - Dual steps happen once per optimizer step, on detached values.
+- Answer tokens: the tokens of the final '#### <answer>' line of a response. pc_ans, rc_ans: policy and reference logp of the chosen answer's answer tokens. Answer drop = rc_ans - pc_ans, in nats. Logged for analysis only, never used in a loss.
+- Sanity check: at step 0 the policy equals the reference, so every D must be 0 (|D| < 1e-4). The reference cache uses exactly the same precision path as training.
 
 ## Library notes
 - transformers 5.x: check the installed API instead of recalling 4.x. Use dtype= (not torch_dtype=) and always pass it explicitly. Call tokenizer(...) rather than encode_plus. apply_chat_template returns a BatchEncoding when tokenize=True; we use tokenize=False and tokenize the text ourselves.
