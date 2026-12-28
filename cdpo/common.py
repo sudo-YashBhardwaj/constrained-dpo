@@ -1,8 +1,5 @@
 """Shared helpers: device, tokenizer and model loading, encoding, batching and sequence log-probabilities."""
 import contextlib
-import os
-
-os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')  # torch reads this when it is imported
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, Qwen2Config, Qwen2ForCausalLM

@@ -10,7 +10,7 @@ Course project code: DPO with a constraint that stops preferred answers from los
 - Each script uses argparse and saves its full arguments to runs/<name>/config.json.
 - Outputs: data/ for datasets and caches, runs/<name>/ for each run (config.json, train.jsonl, eval.json, model/), figures/ for plots.
 - One --seed argument seeds python, numpy and torch.
-- Device: cuda if available, else mps, else cpu. Weights and optimizer state stay in float32 everywhere; on cuda, run forward passes under torch.autocast with bfloat16. Never train a model loaded in pure bfloat16: at learning rates like 1e-6 its updates round to zero. On a Mac, set PYTORCH_ENABLE_MPS_FALLBACK=1.
+- Device: cuda if available, else mps, else cpu. Weights and optimizer state stay in float32 everywhere; on cuda, run forward passes under torch.autocast with bfloat16. Never train a model loaded in pure bfloat16: at learning rates like 1e-6 its updates round to zero. On a Mac, export PYTORCH_ENABLE_MPS_FALLBACK=1 in the shell (run_all.sh will do it); never set it from Python, where it only works before torch is imported.
 - Every script has --smoke: smoke paths (data/smoke/, and runs/sft_smoke/model as the reference model), the model 'tiny' wherever a base model is loaded, and a few steps. A smoke run finishes on a laptop in about a minute.
 - Tests: pytest, CPU only, under 30 seconds in total. Test our math and data code, not the libraries. Tests build their own tiny data in a temporary folder.
 - Let errors surface: no try/except unless a prompt asks for it.
