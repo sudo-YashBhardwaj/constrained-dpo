@@ -30,7 +30,7 @@ Course project code: DPO with a constraint that stops preferred answers from los
   - eq: like avg, but lam is not clipped at 0 (equality constraint).
 - Dual steps happen once per optimizer step, on detached values.
 - Answer tokens: the tokens of the final '#### <answer>' line of a response. pc_ans, rc_ans: policy and reference logp of the chosen answer's answer tokens. Answer drop = rc_ans - pc_ans, in nats. Logged for analysis only, never used in a loss.
-- Sanity check: at step 0 the policy equals the reference, so every D must be 0 (|D| < 1e-4). The reference cache uses exactly the same precision path as training.
+- Sanity check: at step 0 the policy equals the reference, so every D must be about 0: |D| < 1e-4 in float32 (Mac, CPU), |D| < 1e-3 under bfloat16 autocast on cuda, where batch shapes change rounding. Print the largest |D| at step 0. The reference cache uses the same precision path as training, and dropout must be 0 (Qwen2's default; assert it when loading).
 
 ## Library notes
 - transformers 5.x: check the installed API instead of recalling 4.x. Use dtype= (not torch_dtype=) and always pass it explicitly. Call tokenizer(...) rather than encode_plus. apply_chat_template returns a BatchEncoding when tokenize=True; we use tokenize=False and tokenize the text ourselves.
