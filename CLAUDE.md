@@ -27,7 +27,6 @@ Course project code: DPO with a constraint that stops preferred answers from los
   - dpop: DPO-Positive; the margin becomes m - beta * lam_dpop * relu(rc - pc).
   - avg (Problem 1): DPO loss + lam * (mean(D) - eps); dual step lam = max(0, lam + lam_lr * (mean(D) - eps)).
   - cvar (Problem 2): t = (1 - alpha) quantile of a rolling buffer of recent drops; loss = DPO loss + lam * (t + mean(relu(D - t)) / alpha - eps), with t a constant; dual step lam = max(0, lam + lam_lr * (cvar_est - eps)), where cvar_est = t + mean(relu(buffer - t)) / alpha.
-  - eq: like avg, but lam is not clipped at 0 (equality constraint).
 - Dual steps happen once per optimizer step, on detached values.
 - Answer tokens: the tokens of the final '#### <answer>' line of a response. pc_ans, rc_ans: policy and reference logp of the chosen answer's answer tokens. Answer drop = rc_ans - pc_ans, in nats. Logged for analysis only, never used in a loss.
 - Sanity check: at step 0 the policy equals the reference, so every D must be about 0: |D| < 1e-4 in float32 (Mac, CPU), |D| < 1e-3 under bfloat16 autocast on cuda, where batch shapes change rounding. Print the largest |D| at step 0. The reference cache uses the same precision path as training, and dropout must be 0 (Qwen2's default; assert it when loading).

@@ -67,6 +67,19 @@ def encode(tokenizer, prompt, response, max_len):
             'ans_mask': [0] * len(prompt_ids) + on_line}
 
 
+def encode_pairs(tokenizer, pairs, max_len):
+    """Return (pair, chosen, rejected) for the pairs that fit in max_len, in order; print how many do not."""
+    kept = []
+    for pair in pairs:
+        prompt = format_prompt(tokenizer, pair['question'])
+        chosen, rejected = (encode(tokenizer, prompt, response_text(tokenizer, pair[name]), max_len)
+                            for name in ('chosen', 'rejected'))
+        if chosen is not None and rejected is not None:
+            kept.append((pair, chosen, rejected))
+    print(f'skipped {len(pairs) - len(kept)} of {len(pairs)} pairs longer than {max_len} tokens', flush=True)
+    return kept
+
+
 def collate(items, pad_id):
     """Right-pad encoded items into input_ids, attention_mask, resp_mask and ans_mask tensors."""
     width = max(len(item['input_ids']) for item in items)

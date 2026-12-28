@@ -5,21 +5,12 @@ from pathlib import Path
 
 import torch
 
-from cdpo.common import (collate, encode, format_prompt, get_device, load_model, load_tokenizer, response_text,
-                         sequence_logps)
+from cdpo.common import collate, encode_pairs, get_device, load_model, load_tokenizer, sequence_logps
 
 
 def add_ref_logps(model, tokenizer, pairs, batch_size, max_len):
     """Return the pairs that fit in max_len, in order, with rc, rr, nc, nr and rc_ans added."""
-    kept = []
-    for pair in pairs:
-        prompt = format_prompt(tokenizer, pair['question'])
-        chosen, rejected = (encode(tokenizer, prompt, response_text(tokenizer, pair[name]), max_len)
-                            for name in ('chosen', 'rejected'))
-        if chosen is not None and rejected is not None:
-            kept.append((pair, chosen, rejected))
-    print(f'skipped {len(pairs) - len(kept)} of {len(pairs)} pairs longer than {max_len} tokens', flush=True)
-
+    kept = encode_pairs(tokenizer, pairs, max_len)
     rows = []
     n_batches = -(-len(kept) // batch_size)
     for b in range(n_batches):

@@ -46,7 +46,6 @@ class Buffer(deque):
         return t + float(np.maximum(np.array(self) - t, 0).mean()) / alpha
 
 
-def dual_step(lam, violation, lr, clip=True):
-    """Raise lam when the constraint is violated, lower it when slack; clip=False is the equality method."""
-    lam = lam + lr * violation
-    return max(0.0, lam) if clip else lam
+def dual_step(lam, violation, lr):
+    """Raise lam when the constraint is violated, lower it when slack, never below 0."""
+    return max(0.0, lam + lr * violation)

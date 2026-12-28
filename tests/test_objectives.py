@@ -89,4 +89,3 @@ def test_dual_step():
     assert dual_step(1.0, violation=0.2, lr=0.5) == approx(1.1)
     assert dual_step(1.0, violation=-0.2, lr=0.5) == approx(0.9)
     assert dual_step(0.05, violation=-0.2, lr=0.5) == 0.0
-    assert dual_step(0.05, violation=-0.2, lr=0.5, clip=False) == approx(-0.05)
