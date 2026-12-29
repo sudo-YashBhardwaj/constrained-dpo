@@ -9,7 +9,7 @@ from statistics import fmean
 import torch
 from transformers import set_seed
 
-from cdpo.common import collate, encode_pairs, get_device, load_model, load_tokenizer, sequence_logps
+from cdpo.common import collate, encode_pairs, end_step, get_device, load_model, load_tokenizer, sequence_logps
 from cdpo.objectives import Buffer, avg_term, cvar_term, dpo_loss, dpop_loss, drops, dual_step, sft_penalty
 from cdpo.sft import batches, lr_scale
 
@@ -35,7 +35,7 @@ def parse_args():
     parser.add_argument('--alpha', type=float, default=0.2)
     parser.add_argument('--lam-lr', type=float, default=1.0)
     parser.add_argument('--lam-init', type=float, default=0.0)
-    parser.add_argument('--buffer', type=int, default=512)
+    parser.add_argument('--buffer', type=int, default=256)
     parser.add_argument('--grad-ckpt', action='store_true')
     parser.add_argument('--no-save', action='store_true')
     parser.add_argument('--smoke', action='store_true')
@@ -100,10 +100,15 @@ def main():
             for param_group in optimizer.param_groups:
                 param_group['lr'] = lr
             losses, stats = torch.zeros(2, device=device), []
-            for _ in range(args.grad_accum):
-                loss_dpo, per_pair = forward(model, tokenizer, next(stream), args, lam, t)
-                (loss_dpo[0] / args.grad_accum).backward()
-                losses += loss_dpo.detach() / args.grad_accum
+            # Sorting the step's pairs by length saves padding; the step stays the same mean over the same pairs.
+            step_items = [item for _ in range(args.grad_accum) for item in next(stream)]
+            step_items.sort(key=lambda item: max(len(item[1]['input_ids']), len(item[2]['input_ids'])))
+            for i in range(0, len(step_items), args.batch_size):
+                group = step_items[i:i + args.batch_size]
+                loss_dpo, per_pair = forward(model, tokenizer, group, args, lam, t)
+                loss_dpo = loss_dpo * len(group) / len(step_items)
+                loss_dpo[0].backward()
+                losses += loss_dpo.detach()
                 stats.append(per_pair)
             margins, D, ans_drop, rej_drop = torch.cat(stats, dim=1).tolist()
             if step == 1:  # the policy still equals the reference
@@ -112,6 +117,7 @@ def main():
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
             optimizer.zero_grad()
+            mem_gb = end_step(device)
 
             buffer.extend(D)
             t = buffer.quantile(1 - args.alpha)
@@ -124,7 +130,8 @@ def main():
             row = {'step': step, 'loss': loss, 'dpo_loss': dpo, 'margin_mean': fmean(margins),
                    'reward_acc': fmean(m > 0 for m in margins), 'D_mean': fmean(D),
                    'displaced': fmean(d > 0 for d in D), 'cvar10': buffer.cvar(0.1), 'ans_drop': fmean(ans_drop),
-                   'rej_drop': fmean(rej_drop), 'lam': lam, 't': t, 'lr': lr, 'sec': time.time() - start}
+                   'rej_drop': fmean(rej_drop), 'lam': lam, 't': t, 'lr': lr, 'sec': time.time() - start,
+                   'mem_gb': mem_gb}
             log.write(json.dumps(row) + '\n')  # lam and t are the updated values, used from the next step on
             if step % 10 == 0 or step == steps:
                 print(' '.join(f'{name} {value:.4g}' for name, value in row.items()), flush=True)

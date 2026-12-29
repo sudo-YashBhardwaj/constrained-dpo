@@ -8,18 +8,22 @@ from pathlib import Path
 import torch
 from transformers import GenerationConfig
 
-from cdpo.common import (autocast, collate, encode_pairs, format_prompt, get_device, load_model, load_tokenizer,
-                         sequence_logps)
+from cdpo.common import (autocast, collate, encode_pairs, end_step, format_prompt, get_device, load_model,
+                         load_tokenizer, sequence_logps)
 from cdpo.objectives import Buffer, dpo_loss, drops
 
-NUMBER = r'(?:(?<!\d)-)?\d*\.?\d+'  # the minus in '10-3' is a subtraction, not a sign
+# A fraction or mixed number (2/3, 5 1/3), else a plain number; the minus in '10-3' is a subtraction, not a sign.
+NUMBER = r'(?:(?<!\d)-)?(?:(?:\d+ )?\d+/0*[1-9]\d*|\d*\.?\d+)'
 
 
 def parse_answer(text):
     """The first number after '####', else the last number in the text, else None."""
     text = re.sub(r'\$|(?<=\d),(?=\d{3})', '', text)
     numbers = re.findall(NUMBER, text.partition('####')[2])[:1] or re.findall(NUMBER, text)[-1:]
-    return float(numbers[0]) if numbers else None
+    if not numbers:
+        return None
+    parts = [part.partition('/') for part in numbers[0].split()]
+    return sum(float(top) / float(bottom or 1) for top, _, bottom in parts)
 
 
 def read_jsonl(path):
@@ -41,6 +45,7 @@ def evaluate_pairs(model, tokenizer, pairs, beta, batch_size):
             (logp, _), (ans, _) = sequence_logps(model, batch['input_ids'], batch['attention_mask'],
                                                  [batch['resp_mask'], batch['ans_mask']])
         logps.append(torch.stack([*logp.view(2, -1), ans[:len(group)]]).cpu())
+        end_step(model.device)  # empties the mps cache
     pc, pr, pc_ans = torch.cat(logps, dim=1)
     rc, rr, nc, nr, rc_ans = (torch.tensor([pair[name] for pair in pairs]) for name in ('rc', 'rr', 'nc', 'nr', 'rc_ans'))
     D = drops(pc, rc, nc)
@@ -57,9 +62,11 @@ def evaluate_pairs(model, tokenizer, pairs, beta, batch_size):
 
 def generate(model, tokenizer, prompts, max_new_tokens):
     """Greedy continuations of a batch of prompts, as text."""
-    # generate() fills every unset field from the model's saved config, so 'no penalty' must be explicit.
+    # generate() fills every unset or None field from the model's saved config (Qwen's samples, with a
+    # repetition penalty), so replace that config as well.
     config = GenerationConfig(do_sample=False, repetition_penalty=1.0, max_new_tokens=max_new_tokens,
                               eos_token_id=tokenizer.eos_token_id, pad_token_id=tokenizer.pad_token_id)
+    model.generation_config = config
     inputs = tokenizer(prompts, add_special_tokens=False, padding=True, padding_side='left',
                        return_tensors='pt').to(model.device)
     with torch.no_grad(), autocast(model.device):

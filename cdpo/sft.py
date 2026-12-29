@@ -9,8 +9,8 @@ from pathlib import Path
 import torch
 from transformers import set_seed
 
-from cdpo.common import (collate, encode, format_prompt, get_device, load_model, load_tokenizer, response_text,
-                         sequence_logps)
+from cdpo.common import (collate, encode, end_step, format_prompt, get_device, load_model, load_tokenizer,
+                         response_text, sequence_logps)
 
 
 def batches(items, batch_size):
@@ -80,9 +80,11 @@ def main():
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
             optimizer.zero_grad()
+            mem_gb = end_step(device)
             if step % 10 == 0 or step == steps:  # loss is the mean since the previous line
                 line = json.dumps({'step': step, 'loss': round(total.item() / (step - logged), 4),
-                                   'lr': round(lr, 10), 'sec': round(time.time() - start, 1)})
+                                   'lr': round(lr, 10), 'sec': round(time.time() - start, 1),
+                                   'mem_gb': round(mem_gb, 2)})
                 log.write(line + '\n')
                 print(line, flush=True)
                 total, logged = 0.0, step

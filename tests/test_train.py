@@ -10,7 +10,7 @@ from cdpo.common import load_model, load_tokenizer
 from cdpo.ref_cache import add_ref_logps
 
 FIELDS = ['step', 'loss', 'dpo_loss', 'margin_mean', 'reward_acc', 'D_mean', 'displaced', 'cvar10', 'ans_drop',
-          'rej_drop', 'lam', 't', 'lr', 'sec']
+          'rej_drop', 'lam', 't', 'lr', 'sec', 'mem_gb']
 
 
 @pytest.fixture(scope='module')

@@ -18,6 +18,20 @@ def autocast(device):
     return contextlib.nullcontext()
 
 
+def end_step(device):
+    """Return the memory in GB (peak on cuda, driver-allocated on mps) and, on mps, empty the allocator's cache.
+
+    Every batch has a different length, so without this the mps cache fills with blocks of many sizes and swaps.
+    """
+    if device.type == 'cuda':
+        return torch.cuda.max_memory_allocated() / 1e9
+    if device.type == 'mps':
+        mem_gb = torch.mps.driver_allocated_memory() / 1e9
+        torch.mps.empty_cache()
+        return mem_gb
+    return 0.0
+
+
 def load_tokenizer(name):
     tokenizer = AutoTokenizer.from_pretrained('Qwen/Qwen2.5-0.5B-Instruct' if name == 'tiny' else name)
     if tokenizer.pad_token is None:
