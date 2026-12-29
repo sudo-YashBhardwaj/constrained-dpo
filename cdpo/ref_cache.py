@@ -5,7 +5,7 @@ from pathlib import Path
 
 import torch
 
-from cdpo.common import collate, encode_pairs, end_step, get_device, load_model, load_tokenizer, sequence_logps
+from cdpo.common import collate, empty_cache, encode_pairs, get_device, load_model, load_tokenizer, sequence_logps
 
 
 def add_ref_logps(model, tokenizer, pairs, batch_size, max_len):
@@ -22,7 +22,7 @@ def add_ref_logps(model, tokenizer, pairs, batch_size, max_len):
         (rc, rr), (nc, nr) = (x.view(2, -1).tolist() for x in (logp, n))
         for i, pair in enumerate(group):  # ans holds the chosen answers first
             rows.append({**pair, 'rc': rc[i], 'rr': rr[i], 'nc': nc[i], 'nr': nr[i], 'rc_ans': ans[i].item()})
-        end_step(model.device)  # empties the mps cache
+        empty_cache(model.device)
         if (b + 1) % 50 == 0:
             print(f'batch {b + 1}/{n_batches}', flush=True)
     return rows

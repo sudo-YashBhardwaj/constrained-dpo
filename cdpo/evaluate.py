@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 from transformers import GenerationConfig
 
-from cdpo.common import (autocast, collate, encode_pairs, end_step, format_prompt, get_device, load_model,
+from cdpo.common import (autocast, collate, empty_cache, encode_pairs, format_prompt, get_device, load_model,
                          load_tokenizer, sequence_logps)
 from cdpo.objectives import Buffer, dpo_loss, drops
 
@@ -45,7 +45,7 @@ def evaluate_pairs(model, tokenizer, pairs, beta, batch_size):
             (logp, _), (ans, _) = sequence_logps(model, batch['input_ids'], batch['attention_mask'],
                                                  [batch['resp_mask'], batch['ans_mask']])
         logps.append(torch.stack([*logp.view(2, -1), ans[:len(group)]]).cpu())
-        end_step(model.device)  # empties the mps cache
+        empty_cache(model.device)
     pc, pr, pc_ans = torch.cat(logps, dim=1)
     rc, rr, nc, nr, rc_ans = (torch.tensor([pair[name] for pair in pairs]) for name in ('rc', 'rr', 'nc', 'nr', 'rc_ans'))
     D = drops(pc, rc, nc)

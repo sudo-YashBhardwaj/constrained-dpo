@@ -18,8 +18,8 @@ def autocast(device):
     return contextlib.nullcontext()
 
 
-def end_step(device):
-    """Return the memory in GB (peak on cuda, driver-allocated on mps) and, on mps, empty the allocator's cache.
+def empty_cache(device):
+    """On mps, empty the allocator's cache; return the memory in GB before that (on cuda, the peak so far).
 
     Every batch has a different length, so without this the mps cache fills with blocks of many sizes and swaps.
     """

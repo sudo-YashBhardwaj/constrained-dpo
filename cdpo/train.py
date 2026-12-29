@@ -9,7 +9,7 @@ from statistics import fmean
 import torch
 from transformers import set_seed
 
-from cdpo.common import collate, encode_pairs, end_step, get_device, load_model, load_tokenizer, sequence_logps
+from cdpo.common import collate, empty_cache, encode_pairs, get_device, load_model, load_tokenizer, sequence_logps
 from cdpo.objectives import Buffer, avg_term, cvar_term, dpo_loss, dpop_loss, drops, dual_step, sft_penalty
 from cdpo.sft import batches, lr_scale
 
@@ -99,7 +99,7 @@ def main():
             lr = args.lr * lr_scale(step, steps)
             for param_group in optimizer.param_groups:
                 param_group['lr'] = lr
-            losses, stats = torch.zeros(2, device=device), []
+            losses, stats, mem_gb = torch.zeros(2, device=device), [], 0.0
             # Sorting the step's pairs by length saves padding; the step stays the same mean over the same pairs.
             step_items = [item for _ in range(args.grad_accum) for item in next(stream)]
             step_items.sort(key=lambda item: max(len(item[1]['input_ids']), len(item[2]['input_ids'])))
@@ -110,6 +110,7 @@ def main():
                 loss_dpo[0].backward()
                 losses += loss_dpo.detach()
                 stats.append(per_pair)
+                mem_gb = max(mem_gb, empty_cache(device))
             margins, D, ans_drop, rej_drop = torch.cat(stats, dim=1).tolist()
             if step == 1:  # the policy still equals the reference
                 print(f'largest |D| at step 0: {max(map(abs, D)):.2e}', flush=True)
@@ -117,7 +118,7 @@ def main():
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
             optimizer.zero_grad()
-            mem_gb = end_step(device)
+            mem_gb = max(mem_gb, empty_cache(device))
 
             buffer.extend(D)
             t = buffer.quantile(1 - args.alpha)
