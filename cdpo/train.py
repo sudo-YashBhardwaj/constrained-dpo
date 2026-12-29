@@ -40,10 +40,10 @@ def parse_args():
     parser.add_argument('--no-save', action='store_true')
     parser.add_argument('--smoke', action='store_true')
     args = parser.parse_args()
-    args.out = args.out or f'runs/{args.method}'
-    if args.smoke:
-        args.model, args.pairs = 'runs/sft_smoke/model', 'data/smoke/ref/pairs_train_k1.jsonl'
-        args.out = f'runs/{args.method}_smoke'
+    if args.smoke:  # only new defaults: explicit options still win
+        parser.set_defaults(model='runs/sft_smoke/model', pairs='data/smoke/ref/pairs_train_k1.jsonl')
+        args = parser.parse_args()
+    args.out = args.out or f'runs/{args.method}' + ('_smoke' if args.smoke else '')
     return args
 
 

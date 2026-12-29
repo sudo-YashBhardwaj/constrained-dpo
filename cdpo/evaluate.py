@@ -98,10 +98,10 @@ def main():
     parser.add_argument('--batch-size', type=int, default=32, help='sequences: 32 prompts, or 16 pairs')
     parser.add_argument('--smoke', action='store_true')
     args = parser.parse_args()
+    if args.smoke:  # only new defaults: explicit options still win
+        parser.set_defaults(dev='data/smoke/ref/pairs_train_k1.jsonl', test='data/smoke/test.jsonl', max_new_tokens=32)
+        args = parser.parse_args()
     args.model = args.model or f'{args.run}/model'
-    if args.smoke:
-        args.dev, args.test = 'data/smoke/ref/pairs_train_k1.jsonl', 'data/smoke/test.jsonl'
-        args.max_new_tokens = 32
 
     run = Path(args.run)
     run.mkdir(parents=True, exist_ok=True)

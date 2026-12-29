@@ -37,9 +37,10 @@ def main():
     parser.add_argument('--max-len', type=int, default=512)
     parser.add_argument('--smoke', action='store_true')
     args = parser.parse_args()
-    if args.smoke:
-        args.model = 'runs/sft_smoke/model'
-        args.pairs, args.out = 'data/smoke/pairs_train_k1.jsonl', 'data/smoke/ref/pairs_train_k1.jsonl'
+    if args.smoke:  # only new defaults: explicit options still win
+        parser.set_defaults(model='runs/sft_smoke/model', pairs='data/smoke/pairs_train_k1.jsonl',
+                            out='data/smoke/ref/pairs_train_k1.jsonl')
+        args = parser.parse_args()
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

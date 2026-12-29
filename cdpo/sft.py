@@ -40,8 +40,9 @@ def main():
     parser.add_argument('--grad-ckpt', action='store_true')
     parser.add_argument('--smoke', action='store_true')
     args = parser.parse_args()
-    if args.smoke:
-        args.model, args.out = 'tiny', 'runs/sft_smoke'
+    if args.smoke:  # only new defaults: explicit options still win
+        parser.set_defaults(model='tiny', out='runs/sft_smoke')
+        args = parser.parse_args()
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
