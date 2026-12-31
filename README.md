@@ -42,7 +42,7 @@ Means over three seeds, with the accuracy range in brackets. Drops and DPO loss 
 
 ### Figures
 
-Constrained methods are blue, the others grey. "Displaced" means the pair has a drop, and λ is the multiplier lam.
+Each method keeps its colour throughout: `dpo` red, `sft_penalty` amber, `dpop` violet, `avg` blue (darker for a larger eps where several are shown) and `cvar` teal. "Displaced" means the pair has a drop, and λ is the multiplier lam.
 
 **Drops on the held-out pairs.** Plain DPO spreads them widely; `avg` and `cvar` (both with eps = 0) keep them close to 0.
 
