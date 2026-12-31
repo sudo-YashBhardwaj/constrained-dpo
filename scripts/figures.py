@@ -16,6 +16,10 @@ POINTS = {'dpo_k4': ('dpo', 9, 9), 'sft_penalty_k4_w0.1': ('sft_penalty w = 0.1'
           'dpop_k4': ('dpop', 9, 9), 'cvar_k4': ('cvar', -9, -9), 'avg_k4': ('avg eps = 0', 9, 9),
           'avg_k4_eps0.02': ('avg eps = 0.02', -9, -12), 'avg_k4_eps0.05': ('avg eps = 0.05', -9, -12),
           'avg_k4_eps0.1': ('avg eps = 0.1', -9, -12)}  # label and its shift from the point, in font points
+BLUES = ['#84b9f3', '#519ced', '#2370cd', '#0f4a96']  # shades of the accent colour, light to dark, one per eps
+MARKS = {'dpo_k4': ('dpo', '#4a4a4a', 'o'), 'sft_penalty_k4_w*': ('sft_penalty', GREY, 's'),
+         'dpop_k4': ('dpop', '#b0b0b0', '^'), 'cvar_k4': ('cvar', ACCENT, 'v'),
+         **{name: (f'avg eps = {eps}', blue, 'D') for (eps, name), blue in zip(SWEEP.items(), BLUES)}}
 
 
 def finished(pattern):
@@ -151,9 +155,25 @@ def tradeoff():
     return fig
 
 
+def acc_vs_drop():
+    """GSM8K accuracy against the held-out mean drop, one point per run."""
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    for name, (label, color, marker) in MARKS.items():
+        evals = [read_eval(run) for run in finished(f'{name}_s*')]
+        ax.plot([e['D_mean'] for e in evals], [100 * e['accuracy'] for e in evals], marker, color=color, markersize=8,
+                markerfacecolor='none', markeredgewidth=1.8, label=label)  # outlines, so overlapping runs both show
+    sft = 100 * read_eval(Path('runs/sft'))['accuracy']
+    ax.axhline(sft, color=INK, linestyle='--', linewidth=1.2, zorder=1, label=f'SFT reference ({sft:.1f}%)')
+    ax.set(xscale='log', title='GSM8K accuracy against the mean drop (k = 4), one point per run',
+           xlabel='Held-out mean drop (nats per token)', ylabel='Accuracy (%)')
+    ax.legend(loc='lower left')
+    return fig
+
+
 THREE = [f'{method}_k4_s*' for method in STYLES]
 FIGURES = {drops: THREE, training: THREE, accuracy: ['sft', *(f'{name}_s*' for name in BARS)],
-           price: [f'{name}_s*' for name in SWEEP.values()], tradeoff: [f'{name}_s*' for name in POINTS]}
+           price: [f'{name}_s*' for name in SWEEP.values()], tradeoff: [f'{name}_s*' for name in POINTS],
+           acc_vs_drop: ['sft', *(f'{name}_s*' for name in MARKS)]}
 
 
 def main():
