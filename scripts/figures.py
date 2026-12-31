@@ -200,9 +200,9 @@ def main():
             print(f"skipped {figure.__name__}: no finished run for {', '.join(missing)}")
             continue
         fig = figure()
-        for suffix in ('png', 'pdf'):
+        for suffix, metadata in ('png', None), ('pdf', {'CreationDate': None}):  # no date, so a redraw changes nothing
             path = f'figures/{figure.__name__}.{suffix}'
-            fig.savefig(path, dpi=200)
+            fig.savefig(path, dpi=200, metadata=metadata)
             print(path)
 
 
