@@ -31,7 +31,9 @@ def summarize(run, sft):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runs', default='runs')
-    runs = Path(parser.parse_args().runs)
+    parser.add_argument('--seeds', type=int, nargs='+', help='seeds in the table (default: all); results.csv has every run')
+    args = parser.parse_args()
+    runs = Path(args.runs)
 
     # The <name>_smoke folders come from running a script with --smoke by hand.
     folders = [path.parent for path in sorted(runs.glob('*/eval.json')) if not path.parent.name.endswith('_smoke')]
@@ -44,7 +46,8 @@ def main():
 
     groups = defaultdict(list)
     for row in rows:
-        groups[row['method'], row['k'], row['param']].append(row)
+        if args.seeds is None or row['seed'] in args.seeds or row['method'] == 'sft':  # always show the reference
+            groups[row['method'], row['k'], row['param']].append(row)
     widths = {name: max(len(name), 8) + 2 for name in list(rows[0])[5:]}  # the numbers
     print(f"{'method':<12}{'k':<3}{'param':<17}{'seeds':<11}" + ''.join(f'{name:>{w}}' for name, w in widths.items()))
     for (method, k, param), group in groups.items():

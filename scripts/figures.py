@@ -10,7 +10,12 @@ GREY, ACCENT, INK = '#8c8c8c', '#257de0', '#191919'  # baselines, constrained me
 STYLES = {'dpo': (GREY, '-'), 'avg': (ACCENT, '-'), 'cvar': (ACCENT, '--')}
 BARS = {'dpo_k4': 'dpo', 'sft_penalty_k4_w0.1': 'sft_penalty\nw = 0.1', 'sft_penalty_k4_w1': 'sft_penalty\nw = 1',
         'sft_penalty_k4_w10': 'sft_penalty\nw = 10', 'dpop_k4': 'dpop', 'avg_k4': 'avg', 'cvar_k4': 'cvar'}
-SWEEP = {0: 'avg_k4_s0', 0.02: 'avg_k4_eps0.02_s0', 0.05: 'avg_k4_eps0.05_s0', 0.1: 'avg_k4_eps0.1_s0'}
+SWEEP = {0: 'avg_k4', 0.02: 'avg_k4_eps0.02', 0.05: 'avg_k4_eps0.05', 0.1: 'avg_k4_eps0.1'}
+POINTS = {'dpo_k4': ('dpo', 9, 9), 'sft_penalty_k4_w0.1': ('sft_penalty w = 0.1', 9, 9),
+          'sft_penalty_k4_w1': ('sft_penalty w = 1', 9, 9), 'sft_penalty_k4_w10': ('sft_penalty w = 10', 9, 9),
+          'dpop_k4': ('dpop', 9, 9), 'cvar_k4': ('cvar', -9, -9), 'avg_k4': ('avg eps = 0', 9, 9),
+          'avg_k4_eps0.02': ('avg eps = 0.02', -9, -12), 'avg_k4_eps0.05': ('avg eps = 0.05', -9, -12),
+          'avg_k4_eps0.1': ('avg eps = 0.1', -9, -12)}  # label and its shift from the point, in font points
 
 
 def finished(pattern):
@@ -26,9 +31,21 @@ def read_eval(run):
     return json.loads((run / 'eval.json').read_text())
 
 
+def scores(name, key):
+    """One eval number of a setting, for each of its seeds."""
+    return [read_eval(run)[key] for run in finished(f'{name}_s*')]
+
+
+def spread(values):
+    """The mean, and the distances to the min and the max in the form errorbar() takes."""
+    mean = fmean(values)
+    return mean, [[mean - min(values)], [max(values) - mean]]
+
+
 def drops():
-    """Histograms of the held-out drops, one panel per method."""
-    D = {method: [row['D'] for row in read_jsonl(Path(f'runs/{method}_k4_s0/dev_pairs.jsonl'))] for method in STYLES}
+    """Histograms of the held-out drops, one panel per method, with all its seeds pooled."""
+    D = {method: [row['D'] for run in finished(f'{method}_k4_s*') for row in read_jsonl(run / 'dev_pairs.jsonl')]
+         for method in STYLES}
     values, width = sum(D.values(), []), 0.02
     # The bin edges are multiples of the width, so no bar straddles 0.
     bins = np.arange(np.floor(min(values) / width), np.ceil(max(values) / width) + 1) * width
@@ -38,28 +55,32 @@ def drops():
                 label=f'{method}: {fmean(x > 0 for x in d):.1%} displaced')
         ax.axvline(0, color=INK, linewidth=1)
         ax.legend(loc='upper right')
-    axes[0].set_title('Drops on the held-out pairs (k = 4, seed 0)')
+    axes[0].set_title('Drops on the held-out pairs (k = 4), all seeds pooled')
     fig.supylabel('Share of pairs (%), scales differ', fontsize='medium')
     axes[-1].set_xlabel('Drop D of the preferred answer (nats per token)')
     return fig
 
 
 def training():
-    """The mean drop and the multiplier over the optimizer steps."""
+    """The mean drop and the multiplier over the optimizer steps, one thin line per seed."""
     fig, (left, right) = plt.subplots(1, 2, figsize=(10, 3.8))
     left.axhline(0, color=INK, linewidth=0.8)
     for method, (color, line) in STYLES.items():
-        rows = read_jsonl(Path(f'runs/{method}_k4_s0/train.jsonl'))
-        steps, D_mean, lam = zip(*((row['step'], row['D_mean'], row['lam']) for row in rows))
-        left.plot(steps, D_mean, color=color, linewidth=0.8, alpha=0.3)
-        left.plot(steps[9:], np.convolve(D_mean, np.ones(10) / 10, 'valid'), line, color=color, label=method)
-        if method != 'dpo':
-            right.plot(steps, lam, line, color=color, label=method)
-    left.set(title='Mean drop, 10-step moving average (k = 4, seed 0)', xlabel='Optimizer step',
+        for i, run in enumerate(finished(f'{method}_k4_s*')):
+            rows = read_jsonl(run / 'train.jsonl')
+            steps, D_mean, lam = zip(*((row['step'], row['D_mean'], row['lam']) for row in rows))
+            style = {'color': color, 'linestyle': line, 'linewidth': 1, 'label': None if i else method}
+            left.plot(steps[9:], np.convolve(D_mean, np.ones(10) / 10, 'valid'), **style)
+            if method != 'dpo':  # dpo has no multiplier
+                right.plot(steps, lam, **style)
+            if run.name == 'avg_k4_s0':
+                right.annotate('avg, seed 0', (steps[-1], lam[-1]), color=INK, xytext=(0, 6), textcoords='offset points',
+                               ha='right')
+    left.set(title='Mean drop, 10-step moving average (k = 4)', xlabel='Optimizer step',
              ylabel='Mean drop D (nats per token)')
-    right.set(title='Multiplier (k = 4, seed 0)', xlabel='Optimizer step', ylabel='Multiplier λ')
-    left.legend(loc='upper left')
-    right.legend(loc='upper left')
+    right.set(title='Multiplier (k = 4)', xlabel='Optimizer step', ylabel='Multiplier λ')
+    left.legend(loc='upper left', title='one line per seed')
+    right.legend(loc='upper left', title='one line per seed')
     return fig
 
 
@@ -68,12 +89,12 @@ def accuracy():
     fig, ax = plt.subplots(figsize=(8, 4))
     ticks = []
     for x, (name, label) in enumerate(BARS.items()):
-        scores = [100 * read_eval(run)['accuracy'] for run in finished(f'{name}_s*')]
-        mean = fmean(scores)
+        values = [100 * value for value in scores(name, 'accuracy')]
+        mean, error = spread(values)
         ax.bar(x, mean, width=0.6, color=ACCENT if name in ('avg_k4', 'cvar_k4') else GREY)
-        if len(scores) > 1:
-            ax.errorbar(x, mean, [[mean - min(scores)], [max(scores) - mean]], color=INK, capsize=4, linewidth=1.2)
-        ticks.append(f"{label}\n({len(scores)} seed{'s' * (len(scores) > 1)})")
+        if len(values) > 1:
+            ax.errorbar(x, mean, error, color=INK, capsize=4, linewidth=1.2)
+        ticks.append(f"{label}\n({len(values)} seed{'s' * (len(values) > 1)})")
     sft = 100 * read_eval(Path('runs/sft'))['accuracy']
     ax.axhline(sft, color=INK, linestyle='--', linewidth=1.2, label=f'SFT reference ({sft:.1f}%)')
     ax.set_xticks(range(len(ticks)), ticks)
@@ -84,23 +105,55 @@ def accuracy():
     return fig
 
 
+def end_lam(run):
+    """The multiplier at the end of training: its mean over the last 10% of the steps."""
+    lam = [row['lam'] for row in read_jsonl(run / 'train.jsonl')]
+    return fmean(lam[-max(1, round(0.1 * len(lam))):])
+
+
 def price():
-    """Held-out DPO loss against the limit eps, with the final multiplier beside each point."""
-    fig, ax = plt.subplots(figsize=(6, 4))
-    loss = [read_eval(Path('runs') / name)['dev_dpo_loss'] for name in SWEEP.values()]
-    ax.plot(list(SWEEP), loss, 'o-', color=ACCENT, markersize=7)
-    for (eps, name), y in zip(SWEEP.items(), loss):
-        lam = [row['lam'] for row in read_jsonl(Path('runs') / name / 'train.jsonl')]
-        final = fmean(lam[-max(1, round(0.1 * len(lam))):])
-        ax.annotate(f'λ = {final:.2g}', (eps, y), xytext=(7, 7), textcoords='offset points', color=INK)
-    ax.margins(x=0.15, y=0.15)
-    ax.set(title='Price of the constraint (avg, k = 4, seed 0)', ylabel='Held-out DPO loss (nats)',
-           xlabel='Limit eps on the mean drop (nats per token)')
+    """The avg runs against eps: the held-out mean drop they reach, and the DPO loss that goes with it."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4))
+    for ax, key in (left, 'D_mean'), (right, 'dev_dpo_loss'):
+        means, errors = zip(*(spread(scores(name, key)) for name in SWEEP.values()))
+        ax.errorbar(list(SWEEP), means, np.hstack(errors), fmt='o-', color=ACCENT, elinewidth=1, capsize=3,
+                    label='avg, mean and range over seeds')
+        ax.set_xticks(list(SWEEP))
+        ax.set_xlabel('Requested limit eps on the mean drop (nats per token)')
+    left.axline((0, 0), slope=1, color=INK, linestyle='--', linewidth=1.2, label='y = eps')
+    left.set(title='Mean drop reached (avg, k = 4)', ylabel='Held-out mean drop (nats per token)')
+    left.legend(loc='upper left')
+    right.set_yscale('log')
+    for (eps, name), loss in zip(SWEEP.items(), means):
+        lam = [end_lam(run) for run in finished(f'{name}_s*')]
+        text = f'λ = {fmean(lam):.2f}' + (f'\n({min(lam):.2f} to {max(lam):.2f})' if len(lam) > 1 else '')
+        right.annotate(text, (eps, loss), color=INK, xytext=(8, 4), textcoords='offset points')
+    right.set_xlim(-0.01, 0.14)  # room for the labels
+    right.set(title='DPO loss, with λ over the last 10% of training', ylabel='Held-out DPO loss (nats)')
     return fig
 
 
-FIGURES = {drops: [f'{method}_k4_s0' for method in STYLES], training: [f'{method}_k4_s0' for method in STYLES],
-           accuracy: ['sft', *(f'{name}_s*' for name in BARS)], price: list(SWEEP.values())}
+def tradeoff():
+    """Held-out DPO loss against the worst-10% drop: the mean over seeds of each setting, with min-max bars."""
+    fig, ax = plt.subplots(figsize=(8, 5.5))
+    means = {}
+    for name, (label, x_shift, y_shift) in POINTS.items():
+        (x, x_error), (y, y_error) = spread(scores(name, 'dev_dpo_loss')), spread(scores(name, 'cvar10'))
+        means[name] = x, y
+        ax.errorbar(x, y, y_error, x_error, 'o', markersize=7, elinewidth=1, capsize=3,
+                    color=ACCENT if name.startswith(('avg', 'cvar')) else GREY)
+        ax.annotate(label, (x, y), color=INK, xytext=(x_shift, y_shift), textcoords='offset points',
+                    ha='left' if x_shift > 0 else 'right', va='center')
+    ax.plot(*zip(*(means[name] for name in means if name.startswith('sft_penalty'))), color=GREY, zorder=1)
+    ax.plot(*zip(*(means[name] for name in SWEEP.values())), color=ACCENT, zorder=1)
+    ax.set(xscale='log', yscale='log', title='Held-out DPO loss against the worst drops (k = 4), mean and range over seeds',
+           xlabel='Held-out DPO loss (nats)', ylabel='Mean of the worst 10% of held-out drops (nats per token)')
+    return fig
+
+
+THREE = [f'{method}_k4_s*' for method in STYLES]
+FIGURES = {drops: THREE, training: THREE, accuracy: ['sft', *(f'{name}_s*' for name in BARS)],
+           price: [f'{name}_s*' for name in SWEEP.values()], tradeoff: [f'{name}_s*' for name in POINTS]}
 
 
 def main():

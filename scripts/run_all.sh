@@ -2,7 +2,7 @@
 # Run the whole study in order. A step whose output already exists is skipped, so re-run this after a crash.
 # Options, as environment variables:
 #   SMOKE=1        a quick check: --smoke everywhere, seed 0 only, data in data/smoke/ and runs in runs/smoke/
-#   SEEDS="0 1 2"  the seeds to run; the sweep belongs to seed 0
+#   SEEDS="0 1 2"  the seeds to run, in this order: each one's main runs, then its sweep
 #   PART=all       all, main or sweep
 #   TRAIN_ARGS=""  added to every training command, SFT included, e.g. "--batch-size 4 --grad-accum 8"
 #   KEEP_MODELS=1  keep each run's model/ folder instead of deleting it once the run is evaluated
@@ -51,8 +51,8 @@ main_runs() {
 }
 
 sweep_runs() {
-    local eps
-    for eps in 0.02 0.05 0.1; do run avg_k4_eps${eps}_s0 --method avg --eps $eps --seed 0; done
+    local seed=$1 eps
+    for eps in 0.02 0.05 0.1; do run avg_k4_eps${eps}_s$seed --method avg --eps $eps --seed $seed; done
 }
 
 step $DATA/pairs_dev_k8.jsonl python -m cdpo.data --k 1 2 4 8 $SMOKE_FLAG  # the last file that step writes
@@ -63,10 +63,7 @@ for split in train dev; do
 done
 evaluate sft
 
-for seed in $SEEDS; do  # every seed-0 run first, so its results are complete early
-    if [ $seed = 0 ] && [ $PART != sweep ]; then main_runs 0; fi
-    if [ $seed = 0 ] && [ $PART != main ]; then sweep_runs; fi
-done
 for seed in $SEEDS; do
-    if [ $seed != 0 ] && [ $PART != sweep ]; then main_runs $seed; fi
+    if [ $PART != sweep ]; then main_runs $seed; fi
+    if [ $PART != main ]; then sweep_runs $seed; fi
 done
