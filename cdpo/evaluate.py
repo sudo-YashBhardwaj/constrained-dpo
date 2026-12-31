@@ -8,8 +8,8 @@ from pathlib import Path
 import torch
 from transformers import GenerationConfig
 
-from cdpo.common import (autocast, collate, empty_cache, encode_pairs, format_prompt, get_device, load_model,
-                         load_tokenizer, sequence_logps)
+from cdpo.common import (autocast, empty_cache, encode_pairs, format_prompt, get_device, load_model, load_tokenizer,
+                         pair_logps, read_jsonl, write_jsonl)
 from cdpo.objectives import Buffer, dpo_loss, drops
 
 # A fraction or mixed number (2/3, 5 1/3), else a plain number; the minus in '10-3' is a subtraction, not a sign.
@@ -26,25 +26,15 @@ def parse_answer(text):
     return sum(float(top) / float(bottom or 1) for top, _, bottom in parts)
 
 
-def read_jsonl(path):
-    return [json.loads(line) for line in Path(path).read_text().splitlines()]
-
-
-def write_jsonl(path, rows):
-    path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
-
-
 def evaluate_pairs(model, tokenizer, pairs, beta, batch_size):
     """Return (metrics, rows) for pairs that carry the reference fields of ref_cache.py."""
     kept = encode_pairs(tokenizer, pairs, max_len=math.inf)  # ref_cache.py already skipped the long ones
     logps = []
     for i in range(0, len(kept), batch_size):
-        group, chosen, rejected = zip(*kept[i:i + batch_size])
-        batch = {name: x.to(model.device) for name, x in collate(chosen + rejected, tokenizer.pad_token_id).items()}
+        _, chosen, rejected = zip(*kept[i:i + batch_size])
         with torch.no_grad():
-            (logp, _), (ans, _) = sequence_logps(model, batch['input_ids'], batch['attention_mask'],
-                                                 [batch['resp_mask'], batch['ans_mask']])
-        logps.append(torch.stack([*logp.view(2, -1), ans[:len(group)]]).cpu())
+            pc, pr, _, _, pc_ans = pair_logps(model, tokenizer, chosen, rejected)
+        logps.append(torch.stack([pc, pr, pc_ans]).cpu())
         empty_cache(model.device)
     pc, pr, pc_ans = torch.cat(logps, dim=1)
     rc, rr, nc, nr, rc_ans = (torch.tensor([pair[name] for pair in pairs]) for name in ('rc', 'rr', 'nc', 'nr', 'rc_ans'))
@@ -90,7 +80,6 @@ def evaluate_test(model, tokenizer, problems, batch_size, max_new_tokens):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run', required=True)
-    parser.add_argument('--model', help='default: <run>/model')
     parser.add_argument('--dev', default='data/ref/pairs_dev_k1.jsonl')
     parser.add_argument('--test', default='data/test.jsonl')
     parser.add_argument('--beta', type=float, default=0.1)
@@ -101,13 +90,12 @@ def main():
     if args.smoke:  # only new defaults: explicit options still win
         parser.set_defaults(dev='data/smoke/ref/pairs_train_k1.jsonl', test='data/smoke/test.jsonl', max_new_tokens=32)
         args = parser.parse_args()
-    args.model = args.model or f'{args.run}/model'
 
     run = Path(args.run)
     run.mkdir(parents=True, exist_ok=True)
     (run / 'eval_config.json').write_text(json.dumps(vars(args), indent=2))  # config.json holds the training arguments
-    tokenizer = load_tokenizer(args.model)
-    model = load_model(args.model, get_device())
+    tokenizer = load_tokenizer(run / 'model')
+    model = load_model(run / 'model', get_device())
     model.eval()
     limit = 8 if args.smoke else None
 

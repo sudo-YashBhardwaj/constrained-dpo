@@ -7,6 +7,8 @@ from pathlib import Path
 
 import datasets
 
+from cdpo.common import write_jsonl
+
 NUMBER = re.compile(r'\d*\.\d+|\d+')
 
 
@@ -49,11 +51,6 @@ def make_pairs(rows, k, seed):
     return pairs
 
 
-def write_jsonl(path, rows):
-    path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
-    print(f'{path}: {len(rows)}')
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--k', type=int, nargs='+', default=[1, 2, 4, 8])
@@ -79,11 +76,11 @@ def main():
     if args.smoke:
         splits['train'], test = splits['train'][:16], test[:8]
 
-    write_jsonl(out / 'sft_train.jsonl', splits['train'])
-    write_jsonl(out / 'test.jsonl', test)
-    for split, rows in splits.items():
-        for k in args.k:
-            write_jsonl(out / f'pairs_{split}_k{k}.jsonl', make_pairs(rows, k, args.seed))
+    files = {'sft_train': splits['train'], 'test': test}
+    files |= {f'pairs_{split}_k{k}': make_pairs(rows, k, args.seed) for split, rows in splits.items() for k in args.k}
+    for name, rows in files.items():
+        write_jsonl(out / f'{name}.jsonl', rows)
+        print(f'{out / name}.jsonl: {len(rows)}')
 
     example = make_pairs(splits['train'][:1], 1, args.seed)[0]
     print(f"\nk = 1 pair {example['id']}\n\nQuestion: {example['question']}"

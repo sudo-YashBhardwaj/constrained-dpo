@@ -1,4 +1,4 @@
-"""Collect every evaluated run into <runs>/results.csv and print a table averaged over seeds."""
+"""Collect every evaluated run into results.csv and print a table averaged over seeds."""
 import argparse
 import csv
 import json
@@ -38,17 +38,20 @@ def main():
     # The <name>_smoke folders come from running a script with --smoke by hand.
     folders = [path.parent for path in sorted(runs.glob('*/eval.json')) if not path.parent.name.endswith('_smoke')]
     rows = [summarize(run, runs / 'sft') for run in folders]
-    with open(runs / 'results.csv', 'w', newline='') as file:
-        writer = csv.DictWriter(file, rows[0].keys())
+    columns = list(rows[0])  # fails here if there are no runs, before results.csv is opened
+    # The study's table is in git, at the top of the repository; any other folder, such as runs/smoke, keeps its own.
+    out = Path('results.csv') if runs == Path('runs') else runs / 'results.csv'
+    with open(out, 'w', newline='') as file:
+        writer = csv.DictWriter(file, columns)
         writer.writeheader()
         writer.writerows(rows)
-    print(f"{runs / 'results.csv'}: {len(rows)} runs\n")
+    print(f'{out}: {len(rows)} runs\n')
 
     groups = defaultdict(list)
     for row in rows:
         if args.seeds is None or row['seed'] in args.seeds or row['method'] == 'sft':  # always show the reference
             groups[row['method'], row['k'], row['param']].append(row)
-    widths = {name: max(len(name), 8) + 2 for name in list(rows[0])[5:]}  # the numbers
+    widths = {name: max(len(name), 8) + 2 for name in columns[5:]}  # the numbers
     print(f"{'method':<12}{'k':<3}{'param':<17}{'seeds':<11}" + ''.join(f'{name:>{w}}' for name, w in widths.items()))
     for (method, k, param), group in groups.items():
         for label, function in ('mean', fmean), ('min', min), ('max', max):

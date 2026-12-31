@@ -9,7 +9,7 @@ from statistics import fmean
 import torch
 from transformers import set_seed
 
-from cdpo.common import collate, empty_cache, encode_pairs, get_device, load_model, load_tokenizer, sequence_logps
+from cdpo.common import empty_cache, encode_pairs, get_device, load_model, load_tokenizer, pair_logps, read_jsonl
 from cdpo.objectives import Buffer, avg_term, cvar_term, dpo_loss, dpop_loss, drops, dual_step, sft_penalty
 from cdpo.sft import batches, lr_scale
 
@@ -34,9 +34,7 @@ def parse_args():
     parser.add_argument('--eps', type=float, default=0.0)
     parser.add_argument('--alpha', type=float, default=0.2)
     parser.add_argument('--lam-lr', type=float, default=1.0)
-    parser.add_argument('--lam-init', type=float, default=0.0)
     parser.add_argument('--buffer', type=int, default=256)
-    parser.add_argument('--grad-ckpt', action='store_true')
     parser.add_argument('--no-save', action='store_true')
     parser.add_argument('--smoke', action='store_true')
     args = parser.parse_args()
@@ -50,10 +48,7 @@ def parse_args():
 def forward(model, tokenizer, group, args, lam, t):
     """Return (loss, dpo) and the per-pair (margin, D, answer drop, rejected drop) of one micro-batch."""
     pairs, chosen, rejected = zip(*group)
-    batch = {name: x.to(model.device) for name, x in collate(chosen + rejected, tokenizer.pad_token_id).items()}
-    (logp, _), (ans, _) = sequence_logps(model, batch['input_ids'], batch['attention_mask'],
-                                         [batch['resp_mask'], batch['ans_mask']])
-    (pc, pr), pc_ans = logp.view(2, -1), ans[:len(pairs)]
+    pc, pr, _, _, pc_ans = pair_logps(model, tokenizer, chosen, rejected)
     rc, rr, nc, nr, rc_ans = (torch.tensor([pair[name] for pair in pairs], device=model.device)
                               for name in ('rc', 'rr', 'nc', 'nr', 'rc_ans'))
     D = drops(pc, rc, nc)
@@ -80,19 +75,16 @@ def main():
     device = get_device()
     tokenizer = load_tokenizer(args.model)
     model = load_model(args.model, device)
-    model.train()  # gradient checkpointing is only active in training mode
-    if args.grad_ckpt:
-        model.activation_checkpointing_enable()
+    model.train()
 
-    pairs = [json.loads(line) for line in Path(args.pairs).read_text().splitlines()]
-    items = encode_pairs(tokenizer, pairs, args.max_len)
+    items = encode_pairs(tokenizer, read_jsonl(args.pairs), args.max_len)
     steps = 3 if args.smoke else args.epochs * math.ceil(len(items) / args.batch_size) // args.grad_accum
     print(f'method {args.method}, device {device}, {steps} optimizer steps', flush=True)
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.0)
     stream = batches(items, args.batch_size)
     buffer = Buffer(maxlen=args.buffer)
-    lam, t = args.lam_init if args.method in ('avg', 'cvar') else 0.0, 0.0
+    lam = t = 0.0
     start = time.time()
     with open(out / 'train.jsonl', 'w', buffering=1) as log:  # line-buffered: every line is flushed
         for step in range(1, steps + 1):

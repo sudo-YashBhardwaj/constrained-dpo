@@ -5,7 +5,8 @@ from pathlib import Path
 
 import torch
 
-from cdpo.common import collate, empty_cache, encode_pairs, get_device, load_model, load_tokenizer, sequence_logps
+from cdpo.common import (empty_cache, encode_pairs, get_device, load_model, load_tokenizer, pair_logps, read_jsonl,
+                         write_jsonl)
 
 
 def add_ref_logps(model, tokenizer, pairs, batch_size, max_len):
@@ -15,13 +16,10 @@ def add_ref_logps(model, tokenizer, pairs, batch_size, max_len):
     n_batches = -(-len(kept) // batch_size)
     for b in range(n_batches):
         group, chosen, rejected = zip(*kept[b * batch_size:(b + 1) * batch_size])
-        batch = {name: x.to(model.device) for name, x in collate(chosen + rejected, tokenizer.pad_token_id).items()}
         with torch.no_grad():
-            (logp, n), (ans, _) = sequence_logps(model, batch['input_ids'], batch['attention_mask'],
-                                                 [batch['resp_mask'], batch['ans_mask']])
-        (rc, rr), (nc, nr) = (x.view(2, -1).tolist() for x in (logp, n))
-        for i, pair in enumerate(group):  # ans holds the chosen answers first
-            rows.append({**pair, 'rc': rc[i], 'rr': rr[i], 'nc': nc[i], 'nr': nr[i], 'rc_ans': ans[i].item()})
+            values = [x.tolist() for x in pair_logps(model, tokenizer, chosen, rejected)]
+        for pair, *row in zip(group, *values):
+            rows.append(pair | dict(zip(('rc', 'rr', 'nc', 'nr', 'rc_ans'), row)))
         empty_cache(model.device)
         if (b + 1) % 50 == 0:
             print(f'batch {b + 1}/{n_batches}', flush=True)
@@ -50,9 +48,8 @@ def main():
 
     model = load_model(args.model, get_device())
     model.eval()
-    pairs = [json.loads(line) for line in Path(args.pairs).read_text().splitlines()]
-    rows = add_ref_logps(model, load_tokenizer(args.model), pairs, args.batch_size, args.max_len)
-    out.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+    rows = add_ref_logps(model, load_tokenizer(args.model), read_jsonl(args.pairs), args.batch_size, args.max_len)
+    write_jsonl(out, rows)
 
     gaps = [row['rc'] - row['rr'] for row in rows]
     print(f'{out}: {len(rows)} pairs, rc > rr in {sum(gap > 0 for gap in gaps) / len(gaps):.1%}, '

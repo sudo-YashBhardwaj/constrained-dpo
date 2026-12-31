@@ -1,8 +1,18 @@
-"""Shared helpers: device, tokenizer and model loading, encoding, batching and sequence log-probabilities."""
+"""Shared helpers: JSON lines, device, tokenizer and model loading, encoding, batching and log-probabilities."""
 import contextlib
+import json
+from pathlib import Path
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, Qwen2Config, Qwen2ForCausalLM
+
+
+def read_jsonl(path):
+    return [json.loads(line) for line in Path(path).read_text().splitlines()]
+
+
+def write_jsonl(path, rows):
+    Path(path).write_text(''.join(json.dumps(row) + '\n' for row in rows))
 
 
 def get_device():
@@ -33,10 +43,7 @@ def empty_cache(device):
 
 
 def load_tokenizer(name):
-    tokenizer = AutoTokenizer.from_pretrained('Qwen/Qwen2.5-0.5B-Instruct' if name == 'tiny' else name)
-    if tokenizer.pad_token is None:
-        tokenizer.pad_token = tokenizer.eos_token
-    return tokenizer
+    return AutoTokenizer.from_pretrained('Qwen/Qwen2.5-0.5B-Instruct' if name == 'tiny' else name)
 
 
 def load_model(name_or_path, device):
@@ -120,3 +127,11 @@ def sequence_logps(model, input_ids, attention_mask, masks):
     token_logps = torch.zeros(targets.shape, device=targets.device)
     token_logps[needed] = logits.log_softmax(-1).gather(-1, targets[needed].unsqueeze(-1)).squeeze(-1)
     return [((token_logps * mask).sum(1), mask.sum(1)) for mask in masks]
+
+
+def pair_logps(model, tokenizer, chosen, rejected):
+    """Return pc, pr, nc, nr and pc_ans (names as in CLAUDE.md) for a batch of encoded pairs."""
+    batch = {name: x.to(model.device) for name, x in collate(chosen + rejected, tokenizer.pad_token_id).items()}
+    (logp, n), (ans, _) = sequence_logps(model, batch['input_ids'], batch['attention_mask'],
+                                         [batch['resp_mask'], batch['ans_mask']])
+    return *logp.view(2, -1), *n.view(2, -1), ans[:len(chosen)]

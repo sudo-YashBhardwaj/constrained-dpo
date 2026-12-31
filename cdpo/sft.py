@@ -10,7 +10,7 @@ import torch
 from transformers import set_seed
 
 from cdpo.common import (collate, empty_cache, encode, format_prompt, get_device, load_model, load_tokenizer,
-                         response_text, sequence_logps)
+                         read_jsonl, response_text, sequence_logps)
 
 
 def batches(items, batch_size):
@@ -55,8 +55,7 @@ def main():
     if args.grad_ckpt:
         model.activation_checkpointing_enable()
 
-    data = Path('data/smoke' if args.smoke else 'data') / 'sft_train.jsonl'
-    rows = [json.loads(line) for line in data.read_text().splitlines()]
+    rows = read_jsonl('data/smoke/sft_train.jsonl' if args.smoke else 'data/sft_train.jsonl')
     items = [encode(tokenizer, format_prompt(tokenizer, row['question']), response_text(tokenizer, row['solution']),
                     args.max_len) for row in rows]
     items = [item for item in items if item is not None]
